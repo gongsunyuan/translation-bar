@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* =================================================================
+     Neon Abyss — cyberpunk terminal translation overlay
+     Void black · Cyan neon (#00f0ff) · Rose accent (#ff2d55)
+     ================================================================= */
+  :root {
+    --void: rgba(5, 5, 18, 0.96);
+    --void-deep: #030312;
+    --surface: rgba(10, 14, 28, 0.55);
+    --cyan: #00f0ff;
+    --cyan-dim: rgba(0, 240, 255, 0.30);
+    --cyan-faint: rgba(0, 240, 255, 0.14);
+    --rose: #ff2d55;
+    --rose-dim: rgba(255, 45, 85, 0.40);
+    --rose-faint: rgba(255, 45, 85, 0.16);
+    --text: #c8e0f0;
+    --text-dim: #6080a0;
+    --text-faint: #3a5068;
+    --mono: "JetBrains Mono", "Fira Code", "Cascadia Code", Consolas,
+            "Microsoft YaHei", "PingFang SC", monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html {
+    background: transparent;
+    overflow: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  html::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+  body {
+    width: 380px; min-width: 380px; max-width: 380px;
+    padding: 16px;
+    background: transparent;
+    color: var(--text);
+    font-family: var(--mono);
+    user-select: none;
+    -webkit-app-region: no-drag;
+    overflow: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  body::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+  /* ---- Card shell ---------------------------------------------------- */
+  .card {
+    position: relative;
+    width: 100%;
+    background:
+      linear-gradient(172deg, rgba(0,240,255,0.06) 0%, transparent 28%),
+      var(--void);
+    backdrop-filter: blur(28px) saturate(140%);
+    -webkit-backdrop-filter: blur(28px) saturate(140%);
+    border: 1px solid var(--cyan-faint);
+    box-shadow:
+      0 0 0 1px rgba(0,240,255,0.06) inset,
+      0 1px 0 rgba(0,240,255,0.04) inset,
+      0 12px 40px -12px rgba(0,0,0,0.7),
+      0 0 60px -30px rgba(0,240,255,0.25);
+    overflow: hidden;
+    transition: opacity 0.25s ease-out, transform 0.25s cubic-bezier(.18,.7,.18,1);
+  }
+  .card.entering { opacity: 0; transform: scale(0.95) translateY(4px); }
+  .card.visible  { opacity: 1; transform: scale(1) translateY(0); }
+  .card.leaving  { opacity: 0; transform: scale(0.96) translateY(2px);
+                   transition: opacity .14s ease-in, transform .14s ease-in; }
+
+  /* ---- Scanline texture (CSS-only, no DOM mutation) -------------------- */
+  .scanlines {
+    position: absolute; inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0, 240, 255, 0.018) 2px,
+      rgba(0, 240, 255, 0.018) 4px
+    );
+    pointer-events: none; z-index: 0;
+  }
+  /* Noise grain */
+  .grain {
+    position: absolute; inset: 0; pointer-events: none; z-index: 0;
+    opacity: 0.04; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+  }
+
+  /* ---- Ambient glow orb (animated, CSS-only) ------------------------- */
+  .glow-orb {
+    position: absolute; top: -50%; left: -15%; width: 70%; height: 140%;
+    background: radial-gradient(ellipse at center,
+      rgba(0, 240, 255, 0.10), rgba(0, 240, 255, 0.03) 35%, transparent 65%);
+    pointer-events: none; z-index: 0; mix-blend-mode: screen;
+    animation: drift 16s ease-in-out infinite alternate;
+  }
+  @keyframes drift {
+    from { transform: translate3d(-10px,-6px,0) scale(0.98); opacity: .7; }
+    to   { transform: translate3d(14px, 10px,0) scale(1.06); opacity: 1; }
+  }
+
+  /* Streaming indicator — thin cyan bar sweeps across top edge --------- */
+  .sweep {
+    position: absolute; top: 0; left: 0; right: 0; height: 1.5px; z-index: 2;
+    background: linear-gradient(90deg,
+      transparent, var(--cyan-dim), var(--cyan), var(--cyan-dim), transparent);
+    background-size: 200% 100%;
+    opacity: 0; transition: opacity 0.3s ease;
+  }
+  .card:has(.loading-dots) .sweep,
+  .card:has(.cursor-blink) .sweep {
+    opacity: 1; animation: sweep 2s linear infinite;
+  }
+  @keyframes sweep {
+    from { background-position: 160% 0; }
+    to   { background-position: -60% 0; }
+  }
+
+  /* ---- Header -------------------------------------------------------- */
+  .head {
+    position: relative; z-index: 1;
+    display: flex; align-items: center; gap: 8px;
+    padding: 13px 16px 6px;
+  }
+  .head-brand {
+    font-family: var(--mono); font-size: 9px; font-weight: 600;
+    letter-spacing: 0.28em; text-transform: uppercase;
+    color: var(--cyan-dim);
+    display: flex; align-items: baseline; gap: 6px;
+  }
+  .head-brand span {
+    font-weight: 400; color: var(--text-faint); letter-spacing: 0.14em;
+  }
+  .head-dot {
+    margin-left: auto;
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--cyan);
+    box-shadow: 0 0 10px var(--cyan), 0 0 20px var(--cyan-dim);
+    transition: background .3s, box-shadow .3s;
+  }
+  .card:has(.loading-dots) .head-dot,
+  .card:has(.cursor-blink) .head-dot {
+    animation: pulse 1s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    50% { opacity: .25; box-shadow: 0 0 6px var(--cyan), 0 0 14px var(--cyan-dim); }
+  }
+
+  /* ---- Content ------------------------------------------------------- */
+  .content {
+    position: relative; z-index: 1;
+    padding: 4px 16px 6px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  /* Hide source block when empty (before Rust populates it) */
+  .src-wrap:has(#source:empty) { display: none; }
+
+  .field-label {
+    font-family: var(--mono); font-size: 8px; font-weight: 600;
+    letter-spacing: 0.2em; text-transform: uppercase;
+    color: var(--text-faint);
+    margin-bottom: 4px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .field-label::after {
+    content: ""; flex: 1; height: 1px;
+    background: linear-gradient(90deg, var(--cyan-faint), transparent);
+  }
+
+  .source-text {
+    font-family: var(--mono); font-size: 11px; line-height: 1.5;
+    color: var(--text-dim);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    padding: 6px 10px; max-width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--rose-faint);
+    border-left: 3px solid var(--rose);
+  }
+
+  .translation {
+    font-family: var(--mono); font-size: 14px; line-height: 1.65;
+    color: var(--text); font-weight: 400;
+    word-break: break-word; min-height: 24px;
+    max-height: 380px; overflow-y: auto;
+    -webkit-font-smoothing: antialiased;
+  }
+  .translation::-webkit-scrollbar { width: 3px; }
+  .translation::-webkit-scrollbar-track { background: transparent; }
+  .translation::-webkit-scrollbar-thumb {
+    background: var(--cyan-faint); border-radius: 2px;
+  }
+  .translation::-webkit-scrollbar-thumb:hover { background: var(--cyan-dim); }
+
+  /* ---- Loading dots ------------------------------------------------- */
+  .loading-dots {
+    display: flex; gap: 5px; align-items: center; height: 24px;
+  }
+  .loading-dots .dot {
+    width: 5px; height: 5px; border-radius: 50%;
+    background: var(--cyan);
+    box-shadow: 0 0 8px var(--cyan), 0 0 16px var(--cyan-dim);
+    animation: bounce 1.2s infinite ease-in-out both;
+  }
+  .loading-dots .dot:nth-child(2) { animation-delay: 0.14s; }
+  .loading-dots .dot:nth-child(3) { animation-delay: 0.28s; }
+  @keyframes bounce {
+    0%, 80%, 100% { transform: translateY(0) scale(0.7); opacity: 0.25; }
+    40%           { transform: translateY(-5px) scale(1); opacity: 1; }
+  }
+
+  /* ---- Streaming cursor (block-style, terminal) --------------------- */
+  .cursor-blink {
+    display: inline-block; width: 8px; height: 1em;
+    background: var(--cyan);
+    box-shadow: 0 0 8px var(--cyan), 0 0 18px var(--cyan-dim);
+    margin-left: 1px;
+    vertical-align: text-bottom;
+    animation: blink 1s steps(1) infinite;
+  }
+  @keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
+
+  /* ---- Error -------------------------------------------------------- */
+  .error-box {
+    display: flex; align-items: flex-start; gap: 8px;
+    font-family: var(--mono); font-size: 12px; line-height: 1.5;
+    color: var(--rose);
+    padding: 8px 10px;
+    background: rgba(255, 45, 85, 0.07);
+    border: 1px solid rgba(255, 45, 85, 0.18);
+    border-left: 3px solid var(--rose);
+  }
+  .error-icon { font-size: 14px; flex-shrink: 0; }
+
+  /* ---- Actions ------------------------------------------------------ */
+  .actions {
+    position: relative; z-index: 1;
+    display: flex; justify-content: flex-end; align-items: center; gap: 6px;
+    padding: 8px 16px 12px;
+  }
+  .actions button {
+    font-family: var(--mono); font-size: 10px; font-weight: 500;
+    letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--text-dim);
+    background: transparent;
+    border: 1px solid rgba(0, 240, 255, 0.12);
+    padding: 5px 12px; cursor: pointer;
+    transition: color 0.15s, background 0.15s, border-color 0.15s,
+                box-shadow 0.15s, transform 0.1s;
+  }
+  .actions button:hover {
+    color: var(--cyan); background: rgba(0, 240, 255, 0.06);
+    border-color: var(--cyan-dim);
+    box-shadow: 0 0 12px -4px rgba(0, 240, 255, 0.3);
+  }
+  .actions button:active { transform: translateY(1px); }
+
+  .actions button.retry {
+    color: var(--rose-dim); border-color: var(--rose-faint);
+  }
+  .actions button.retry:hover {
+    color: var(--rose); background: rgba(255, 45, 85, 0.08);
+    border-color: var(--rose-dim);
+    box-shadow: 0 0 12px -4px rgba(255, 45, 85, 0.3);
+  }
+
+  #btn-close { padding: 5px 9px; font-size: 11px; letter-spacing: 0; }
+  #btn-copy.copied { color: var(--cyan); border-color: var(--cyan-dim); }
+
+  /* ---- Entrance (transform/opacity only, no layout change) ----------- */
+  .card.visible .head    { animation: rise .45s .03s both cubic-bezier(.18,.7,.18,1); }
+  .card.visible .content { animation: rise .45s .09s both cubic-bezier(.18,.7,.18,1); }
+  .card.visible .actions { animation: rise .45s .15s both cubic-bezier(.18,.7,.18,1); }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, .card { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="card entering" id="card">
+  <div class="scanlines"></div>
+  <div class="grain"></div>
+  <div class="glow-orb"></div>
+  <div class="sweep"></div>
+
+  <header class="head">
+    <span class="head-brand">XCHI<span>// translate</span></span>
+    <span class="head-dot" aria-hidden="true"></span>
+  </header>
+
+  <div class="content">
+    <div class="src-wrap">
+      <div class="field-label">source</div>
+      <div class="source-text" id="source"></div>
+    </div>
+    <div>
+      <div class="field-label">output</div>
+      <div class="translation" id="translation">
+        <div class="loading-dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button class="retry" id="btn-retry" style="display:none;">↻ retry</button>
+    <button id="btn-copy" style="display:none;">copy</button>
+    <button id="btn-close">✕</button>
+  </div>
+</div>
+
+<script>
+  const card = document.getElementById('card');
+  const sourceEl = document.getElementById('source');
+  const translationEl = document.getElementById('translation');
+  const btnRetry = document.getElementById('btn-retry');
+  const btnCopy = document.getElementById('btn-copy');
+  const btnClose = document.getElementById('btn-close');
+  let translationText = '';
+
+  // Keep in sync: initial HTML and resetWindow() must use the same loading markup
+  const LOADING = '<div class="loading-dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>';
+
+  // Override window.resizeTo → IPC to Rust for actual window resize
+  let resizeTimer = null;
+  window.resizeTo = (w, h) => {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      window.ipc.postMessage('resize:' + Math.ceil(w) + 'x' + Math.ceil(h));
+    }, 16);
+  };
+
+  function fitWindow() {
+    window.resizeTo(
+      document.documentElement.scrollWidth,
+      document.documentElement.scrollHeight
+    );
+  }
+
+  // Auto-resize on any DOM mutation
+  new MutationObserver(() => fitWindow()).observe(document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributes: true,
+  });
+
+  // Entrance animation
+  requestAnimationFrame(() => {
+    card.classList.remove('entering');
+    card.classList.add('visible');
+    fitWindow();
+  });
+
+  // ---- Rust-callable globals --------------------------------------------
+  window.setSourceText = (text) => { sourceEl.textContent = text; fitWindow(); };
+
+  window.appendTranslation = (chunk) => {
+    if (translationEl.querySelector('.loading-dots')) { translationEl.innerHTML = ''; }
+    translationText += chunk;
+    translationEl.textContent = translationText;
+    translationEl.appendChild(document.createElement('span')).className = 'cursor-blink';
+    translationEl.scrollTop = translationEl.scrollHeight;
+    fitWindow();
+  };
+
+  window.finishTranslation = () => {
+    const blink = translationEl.querySelector('.cursor-blink');
+    if (blink) blink.remove();
+    btnCopy.style.display = '';
+    fitWindow();
+  };
+
+  window.showError = (msg) => {
+    translationEl.innerHTML = '<div class="error-box"><span class="error-icon">⚠</span><span>' + msg + '</span></div>';
+    btnRetry.style.display = '';
+    fitWindow();
+  };
+
+  window.resetWindow = () => {
+    translationText = '';
+    translationEl.innerHTML = LOADING;
+    btnRetry.style.display = 'none';
+    btnCopy.style.display = 'none';
+    btnCopy.classList.remove('copied');
+    btnCopy.textContent = 'copy';
+    fitWindow();
+  };
+
+  // ---- IPC handlers ----------------------------------------------------
+  btnRetry.onclick = () => { window.ipc.postMessage('retry'); };
+  btnCopy.onclick = () => {
+    window.ipc.postMessage('copy:' + translationText);
+    btnCopy.classList.add('copied');
+    btnCopy.textContent = 'copied ✓';
+    setTimeout(() => {
+      btnCopy.classList.remove('copied');
+      btnCopy.textContent = 'copy';
+    }, 1400);
+  };
+  btnClose.onclick = () => { window.ipc.postMessage('close'); };
+</script>
+</body>
+</html>
