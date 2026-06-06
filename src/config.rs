@@ -28,9 +28,12 @@ pub struct Config {
 }
 
 pub fn load_config() -> Result<Config, crate::error::AppError> {
-    // 1. Try reading config.toml
-    let file_config = if Path::new("config.toml").exists() {
-        let content = fs::read_to_string("config.toml")?;
+    load_config_from(Path::new("config.toml"))
+}
+
+pub fn load_config_from(config_path: &Path) -> Result<Config, crate::error::AppError> {
+    let file_config = if config_path.exists() {
+        let content = fs::read_to_string(config_path)?;
         Some(toml::from_str::<ConfigFile>(&content)?)
     } else {
         None
