@@ -32,6 +32,10 @@ impl WindowState {
         self.window.set_focus();
         self.visible = true;
 
+        // Window is now visible — set interactive zone = entire client area.
+        // Start with passthrough OFF so the user can immediately interact.
+        let _ = self.window.set_ignore_cursor_events(false);
+
         let source_json = serde_json::to_string(source_text).unwrap();
         let _ = self.webview.evaluate_script(&format!(
             "setSourceText({}); resetWindow();",
@@ -42,6 +46,8 @@ impl WindowState {
     fn hide(&mut self) {
         self.window.set_visible(false);
         self.visible = false;
+        // Reset to passthrough so the window doesn't block clicks while hidden
+        let _ = self.window.set_ignore_cursor_events(true);
     }
 
     fn append_chunk(&self, text: &str) {
@@ -62,7 +68,7 @@ impl WindowState {
             .evaluate_script(&format!("showError({})", json));
     }
 
-    fn resize(&self, width: f64, height: f64) {
+    fn resize(&mut self, width: f64, height: f64) {
         self.window
             .set_inner_size(tao::dpi::LogicalSize::new(width, height));
         // Force WebView bounds to match the window in physical pixels (fixes DPI gap on Windows)
@@ -99,7 +105,6 @@ struct App {
 }
 
 impl App {
-    
     fn handle_user_event(&mut self, event: UserEvent) {
         match event {
             UserEvent::ShowWindow { source_text, pos } => {
@@ -282,6 +287,7 @@ fn main() {
             .with_skip_taskbar(true)
             .with_visible(false)
             .with_transparent(true)
+            .with_undecorated_shadow(false)
             .with_inner_size(tao::dpi::LogicalSize::new(380.0, 100.0))
             .build(&event_loop)
             .expect("Failed to create window");
@@ -291,7 +297,6 @@ fn main() {
         let proxy_clone = el_proxy.clone();
         let webview = WebViewBuilder::new(&window)
             .with_transparent(true)
-            .with_background_color((0, 0, 0, 0))
             .with_html(html)
             .with_ipc_handler(move |request| {
                 let body = request.body();
@@ -314,6 +319,8 @@ fn main() {
             })
             .build()
             .expect("Failed to create webview");
+
+        // WebView is now created — descendants are collected dynamically on each poll
 
         // Force initial bounds to window's physical size (eliminates DPI gap)
         let physical = window.inner_size();
@@ -357,6 +364,8 @@ fn main() {
                 event: tao::event::WindowEvent::Focused(false),
                 ..
             } => {
+                // Only hide on focus loss when the window is interactive
+                // (not in passthrough mode — user clicked on something behind us).
                 if app.is_visible() {
                     app.window_state.hide();
                 }
