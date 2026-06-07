@@ -38,6 +38,9 @@ pub enum AppError {
     #[error("Read timeout")]
     ReadTimeout,
 
+    #[error("Config serialize error: {0}")]
+    ConfigSerialize(String),
+
     #[error("WebView error: {0}")]
     WebView(String),
 }

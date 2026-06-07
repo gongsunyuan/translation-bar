@@ -2,7 +2,9 @@ use xchi_floating_bar::config;
 use xchi_floating_bar::detector::{self, TextSelector};
 use xchi_floating_bar::floating_window::{self, UserEvent, WindowPosition};
 use xchi_floating_bar::llm_client::{self, TranslateEvent};
-use std::sync::Arc;
+use xchi_floating_bar::settings::SettingsState;
+use xchi_floating_bar::tray;
+use std::sync::{Arc, RwLock};
 
 // ============================================================
 // Platform guard
@@ -94,7 +96,7 @@ impl WindowState {
 // ============================================================
 
 struct App {
-    config: Arc<config::Config>,
+    config: Arc<RwLock<config::Config>>,
     text_selector: TextSelector,
     current_text: Option<String>,
     last_cursor: (i32, i32),
@@ -102,6 +104,8 @@ struct App {
     detector_rx: tokio::sync::mpsc::UnboundedReceiver<String>,
     tokio_rt: tokio::runtime::Runtime,
     window_state: WindowState,
+    tray_state: tray::TrayState,
+    settings_state: Option<SettingsState>,
 }
 
 impl App {
@@ -131,6 +135,20 @@ impl App {
             UserEvent::ResizeWindow { width, height } => {
                 self.window_state.resize(width, height);
             }
+            UserEvent::OpenSettings => {
+                self.show_settings();
+            }
+            UserEvent::SaveSettings { api_key, api_base } => {
+                if let Ok(mut cfg) = self.config.write() {
+                    cfg.api_key = api_key;
+                    cfg.api_base = api_base;
+                }
+                let _ = config::save_config(&self.config.read().unwrap());
+                self.hide_settings();
+            }
+            UserEvent::HideSettings => {
+                self.hide_settings();
+            }
         }
     }
 
@@ -141,7 +159,7 @@ impl App {
     fn retry_translation(&mut self) {
         if let Some(ref text) = self.current_text {
             let text = text.clone();
-            let config = self.config.clone();
+            let config = Arc::new(self.config.read().unwrap().clone());
             let proxy = self.el_proxy.clone();
 
             self.tokio_rt.spawn(async move {
@@ -165,6 +183,20 @@ impl App {
         }
     }
 
+    fn show_settings(&mut self) {
+        if let Some(ref mut s) = self.settings_state {
+            let cfg = self.config.read().unwrap();
+            s.inject_config(&cfg.api_key, &cfg.api_base);
+            s.show();
+        }
+    }
+
+    fn hide_settings(&mut self) {
+        if let Some(ref mut s) = self.settings_state {
+            s.hide();
+        }
+    }
+
     fn check_detected_text(&mut self) {
         while let Ok(text) = self.detector_rx.try_recv() {
             if let Some(filtered) = self.text_selector.filter_and_dedup(&text) {
@@ -177,7 +209,7 @@ impl App {
                 );
 
                 let source = filtered.clone();
-                let config = self.config.clone();
+                let config = Arc::new(self.config.read().unwrap().clone());
                 let proxy = self.el_proxy.clone();
 
                 self.current_text = Some(filtered.clone());
@@ -238,7 +270,7 @@ fn main() {
 
     // Load config
     let config = match config::load_config() {
-        Ok(c) => Arc::new(c),
+        Ok(c) => Arc::new(RwLock::new(c)),
         Err(e) => {
             eprintln!("Configuration error: {}", e);
             use windows::core::PCWSTR;
@@ -258,6 +290,9 @@ fn main() {
     let text_selector = TextSelector::new();
     let (detector_tx, detector_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     let _hook_thread = detector::platform::start_detector(detector_tx);
+
+    // ---- System tray ----
+    let tray_state = tray::build_tray().expect("Failed to create system tray");
 
     let tokio_rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -350,6 +385,11 @@ fn main() {
         detector_rx,
         tokio_rt,
         window_state,
+        tray_state,
+        settings_state: Some(
+            SettingsState::create(&event_loop, &el_proxy)
+                .expect("Failed to create settings window"),
+        ),
     };
 
     // ---- Event loop ----
@@ -359,6 +399,18 @@ fn main() {
         match event {
             tao::event::Event::UserEvent(user_event) => {
                 app.handle_user_event(user_event);
+            }
+            tao::event::Event::WindowEvent {
+                event: tao::event::WindowEvent::CloseRequested,
+                window_id,
+                ..
+            } => {
+                // Settings window X button → hide instead of closing the app
+                if let Some(ref s) = app.settings_state {
+                    if window_id == s.window_id() {
+                        app.hide_settings();
+                    }
+                }
             }
             tao::event::Event::WindowEvent {
                 event: tao::event::WindowEvent::Focused(false),
@@ -373,6 +425,16 @@ fn main() {
             tao::event::Event::MainEventsCleared => {
                 app.update_cursor();
                 app.check_detected_text();
+                // Poll tray menu events (non-blocking)
+                while let Ok(event) = tray_icon::menu::MenuEvent::receiver().try_recv() {
+                    if event.id == app.tray_state.exit_item_id {
+                        *control_flow = ControlFlow::Exit;
+                        return;
+                    }
+                    if event.id == app.tray_state.settings_item_id {
+                        app.show_settings();
+                    }
+                }
             }
             _ => {}
         }

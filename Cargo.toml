@@ -31,6 +31,8 @@ thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 futures-util = "0.3"
+tray-icon = "0.19"
+muda = "0.15"
 
 [dev-dependencies]
 axum = "0.7"

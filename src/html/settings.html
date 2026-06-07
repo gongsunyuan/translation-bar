@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>xchi-floating-bar — Settings</title>
+<style>
+  :root {
+    --void: #0a0a0f;
+    --void-light: #12121a;
+    --cyan: #00f0ff;
+    --cyan-dim: #005f6b;
+    --rose: #ff2d55;
+    --text: #c0c0c0;
+    --text-dim: #6a6a7a;
+    --border: #1a1a2e;
+    --input-bg: #0d0d17;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Consolas', 'Courier New', monospace;
+    background: var(--void);
+    color: var(--text);
+    padding: 24px;
+    min-height: 100vh;
+    user-select: none;
+  }
+
+  h1 {
+    font-size: 16px;
+    font-weight: 400;
+    color: var(--cyan);
+    margin-bottom: 20px;
+    text-shadow: 0 0 8px rgba(0, 240, 255, 0.3);
+    letter-spacing: 1px;
+  }
+
+  .field {
+    margin-bottom: 16px;
+  }
+
+  label {
+    display: block;
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  input {
+    width: 100%;
+    padding: 8px 12px;
+    font-family: inherit;
+    font-size: 13px;
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text);
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  input:focus {
+    border-color: var(--cyan);
+    box-shadow: 0 0 6px rgba(0, 240, 255, 0.15);
+  }
+
+  input::placeholder {
+    color: var(--text-dim);
+  }
+
+  .actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 24px;
+    justify-content: flex-end;
+  }
+
+  button {
+    padding: 8px 20px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    border: 1px solid;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-transform: uppercase;
+  }
+
+  .btn-cancel {
+    background: transparent;
+    color: var(--text-dim);
+    border-color: var(--border);
+  }
+
+  .btn-cancel:hover {
+    color: var(--text);
+    border-color: var(--text-dim);
+  }
+
+  .btn-save {
+    background: rgba(0, 240, 255, 0.08);
+    color: var(--cyan);
+    border-color: var(--cyan-dim);
+  }
+
+  .btn-save:hover {
+    background: rgba(0, 240, 255, 0.16);
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.2);
+  }
+
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 8px 20px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-family: inherit;
+    letter-spacing: 0.5px;
+    opacity: 0;
+    transition: opacity 0.3s;
+    pointer-events: none;
+  }
+
+  .toast.show { opacity: 1; }
+  .toast.success { background: rgba(0, 240, 100, 0.15); border: 1px solid rgba(0, 240, 100, 0.4); color: #00f064; }
+  .toast.error   { background: rgba(255, 45, 85, 0.15);  border: 1px solid rgba(255, 45, 85, 0.4);  color: var(--rose); }
+</style>
+</head>
+<body>
+  <h1>⚙ SETTINGS</h1>
+
+  <div class="field">
+    <label for="api-key">API Key</label>
+    <input type="password" id="api-key" placeholder="sk-..." autocomplete="off">
+  </div>
+
+  <div class="field">
+    <label for="api-base">API Base URL</label>
+    <input type="url" id="api-base" placeholder="https://api.deepseek.com">
+  </div>
+
+  <div class="actions">
+    <button class="btn-cancel" onclick="closeWindow()">Cancel</button>
+    <button class="btn-save" onclick="saveSettings()">Save</button>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // Called from Rust to populate current values
+    function populateSettings(data) {
+      document.getElementById('api-key').value = data.api_key || '';
+      document.getElementById('api-base').value = data.api_base || '';
+    }
+
+    function saveSettings() {
+      var apiKey = document.getElementById('api-key').value.trim();
+      var apiBase = document.getElementById('api-base').value.trim();
+
+      if (!apiBase) {
+        showToast('API Base URL is required', 'error');
+        return;
+      }
+
+      try {
+        window.ipc.postMessage('save_settings:' + JSON.stringify({
+          api_key: apiKey,
+          api_base: apiBase
+        }));
+      } catch (e) {
+        showToast('IPC error: ' + e.message, 'error');
+      }
+    }
+
+    function closeWindow() {
+      try {
+        window.ipc.postMessage('close_settings');
+      } catch (e) {
+        // settings window closed externally
+      }
+    }
+
+    function showToast(msg, type) {
+      var t = document.getElementById('toast');
+      t.textContent = msg;
+      t.className = 'toast ' + type + ' show';
+      setTimeout(function () { t.className = 'toast'; }, 2500);
+    }
+  </script>
+</body>
+</html>

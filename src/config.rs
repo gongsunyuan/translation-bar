@@ -1,9 +1,9 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
 use std::path::Path;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ConfigFile {
     pub api_key: Option<String>,
     #[serde(default = "default_model")]
@@ -27,8 +27,19 @@ pub struct Config {
     pub api_base: String,
 }
 
+fn exe_dir() -> std::path::PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+        .unwrap_or_else(|| Path::new(".").to_path_buf())
+}
+
+fn config_path() -> std::path::PathBuf {
+    exe_dir().join("config.toml")
+}
+
 pub fn load_config() -> Result<Config, crate::error::AppError> {
-    load_config_from(Path::new("config.toml"))
+    load_config_from(&config_path())
 }
 
 pub fn load_config_from(config_path: &Path) -> Result<Config, crate::error::AppError> {
@@ -71,4 +82,19 @@ pub fn load_config_from(config_path: &Path) -> Result<Config, crate::error::AppE
         model,
         api_base,
     })
+}
+
+/// Persist runtime config back to config.toml.
+/// Only writes api_key, model, and api_base (model is preserved as-is).
+pub fn save_config(config: &Config) -> Result<(), crate::error::AppError> {
+    let file_config = ConfigFile {
+        api_key: Some(config.api_key.clone()),
+        model: config.model.clone(),
+        api_base: config.api_base.clone(),
+    };
+    let content =
+        toml::to_string_pretty(&file_config)
+            .map_err(|e| crate::error::AppError::ConfigSerialize(e.to_string()))?;
+    fs::write(&config_path(), content)?;
+    Ok(())
 }

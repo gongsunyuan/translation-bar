@@ -52,4 +52,10 @@ pub enum UserEvent {
         width: f64,
         height: f64,
     },
+    OpenSettings,
+    SaveSettings {
+        api_key: String,
+        api_base: String,
+    },
+    HideSettings,
 }
